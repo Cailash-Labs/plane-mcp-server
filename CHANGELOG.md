@@ -18,9 +18,13 @@ cleanly.
   `project_estimate`, `workitem_type`, `workitem_property`, `customer`, `customer_property`,
   `customer_request`. Their retired per-operation names stop resolving too. Set
   `PLANE_EDITION=full` to get the upstream catalogue.
+- **HTTP without an OAuth app.** When `PLANE_OAUTH_PROVIDER_CLIENT_ID` is unset, `http` mode serves
+  only the API-key endpoint (`/http/api-key/mcp`; each caller sends their own Plane API key) instead
+  of failing at startup. With it set, every endpoint is served as upstream does.
 
 Fork-only code: `plane_mcp/tools/editions.py`, the filter in `plane_mcp/tools/__init__.py`, the
-`update` branch in `plane_mcp/tools/intake.py`, and `tests/tools/test_cailash_fork.py`. The test
+`update` branch in `plane_mcp/tools/intake.py`, `oauth_configured` / `build_http_app` in
+`plane_mcp/__main__.py`, `tests/tools/test_cailash_fork.py` and `tests/test_http_app.py`. The test
 suite runs with `PLANE_EDITION=full` (set in `tests/conftest.py`) so upstream's tests apply unchanged.
 
 ### Syncing with upstream
