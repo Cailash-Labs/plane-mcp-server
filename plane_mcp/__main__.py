@@ -4,7 +4,7 @@ import json
 import logging
 import os
 import sys
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime, timezone
 from enum import Enum
 
@@ -117,13 +117,65 @@ class ServerMode(Enum):
 
 
 @asynccontextmanager
-async def combined_lifespan(oauth_app, header_app, sse_app):
-    """Combine lifespans from both OAuth and Header MCP apps."""
-    # Start both lifespans
-    async with oauth_app.lifespan(oauth_app):
-        async with header_app.lifespan(header_app):
-            async with sse_app.lifespan(sse_app):
-                yield
+async def combined_lifespan(*apps):
+    """Run the lifespans of every mounted MCP app."""
+    async with AsyncExitStack() as stack:
+        for sub_app in apps:
+            await stack.enter_async_context(sub_app.lifespan(sub_app))
+        yield
+
+
+def oauth_configured() -> bool:
+    """Whether Plane OAuth app credentials are set (Cailash fork).
+
+    Without them only the API-key endpoint is served: each caller sends their own
+    Plane API key, so a self-hosted Plane needs no OAuth app to host this server.
+    """
+    return bool(os.getenv("PLANE_OAUTH_PROVIDER_CLIENT_ID"))
+
+
+def build_http_app(prefix: str = "") -> Starlette:
+    """Build the Starlette app for the HTTP transports, mounted under `prefix`."""
+    header_app = get_header_mcp().http_app(stateless_http=True)
+
+    if not oauth_configured():
+        logger.info("PLANE_OAUTH_PROVIDER_CLIENT_ID is not set: serving only the API-key endpoint")
+        routes = [Mount(prefix + "/http/api-key", app=header_app)]
+        apps = (header_app,)
+    else:
+        oauth_mcp = get_oauth_mcp(prefix + "/http")
+        oauth_app = oauth_mcp.http_app(stateless_http=True)
+
+        sse_mcp = get_oauth_mcp(prefix)
+        sse_app = sse_mcp.http_app(transport="sse")
+
+        # mcp_path is appended to the auth provider's base_url to form the
+        # advertised resource URL. base_url already carries the prefix, so these
+        # stay at /mcp and /sse to avoid double-prefixing.
+        oauth_well_known = oauth_mcp.auth.get_well_known_routes(mcp_path="/mcp")
+        sse_well_known = sse_mcp.auth.get_well_known_routes(mcp_path="/sse")
+
+        routes = [
+            # Well-known routes for OAuth and Header HTTP
+            *oauth_well_known,
+            *sse_well_known,
+            # Mount both MCP servers
+            Mount(prefix + "/http/api-key", app=header_app),
+            Mount(prefix + "/http", app=oauth_app),
+            Mount(prefix or "/", app=sse_app),
+        ]
+        apps = (oauth_app, header_app, sse_app)
+
+    app = Starlette(routes=routes, lifespan=lambda app: combined_lifespan(*apps))
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    return app
 
 
 def main() -> None:
@@ -143,41 +195,7 @@ def main() -> None:
         return
 
     if server_mode == ServerMode.HTTP:
-        prefix = os.getenv("MCP_PATH_PREFIX") or ""
-
-        oauth_mcp = get_oauth_mcp(prefix + "/http")
-        oauth_app = oauth_mcp.http_app(stateless_http=True)
-        header_app = get_header_mcp().http_app(stateless_http=True)
-
-        sse_mcp = get_oauth_mcp(prefix)
-        sse_app = sse_mcp.http_app(transport="sse")
-
-        # mcp_path is appended to the auth provider's base_url to form the
-        # advertised resource URL. base_url already carries the prefix, so these
-        # stay at /mcp and /sse to avoid double-prefixing.
-        oauth_well_known = oauth_mcp.auth.get_well_known_routes(mcp_path="/mcp")
-        sse_well_known = sse_mcp.auth.get_well_known_routes(mcp_path="/sse")
-
-        app = Starlette(
-            routes=[
-                # Well-known routes for OAuth and Header HTTP
-                *oauth_well_known,
-                *sse_well_known,
-                # Mount both MCP servers
-                Mount(prefix + "/http/api-key", app=header_app),
-                Mount(prefix + "/http", app=oauth_app),
-                Mount(prefix or "/", app=sse_app),
-            ],
-            lifespan=lambda app: combined_lifespan(oauth_app, header_app, sse_app),
-        )
-
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=["*"],
-            allow_credentials=False,
-            allow_methods=["*"],
-            allow_headers=["*"],
-        )
+        app = build_http_app(os.getenv("MCP_PATH_PREFIX") or "")
 
         # Configure uvicorn loggers to use JSON formatting too
         for uv_logger_name in ("uvicorn", "uvicorn.error"):
