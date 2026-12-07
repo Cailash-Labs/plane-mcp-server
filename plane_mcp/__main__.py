@@ -137,11 +137,17 @@ def oauth_configured() -> bool:
 def build_http_app(prefix: str = "") -> Starlette:
     """Build the Starlette app for the HTTP transports, mounted under `prefix`."""
     header_app = get_header_mcp().http_app(stateless_http=True)
+    # Cailash fork: the same API-key auth, serving one verb-named tool per operation
+    # (see tools/split.py). Its own path, so the dispatch endpoint's catalogue is
+    # unchanged for every client already using it. Mounted before /http/api-key,
+    # which would otherwise claim this path as a prefix.
+    split_app = get_header_mcp(toolset="split").http_app(stateless_http=True)
+    split_mount = Mount(prefix + "/http/api-key/split", app=split_app)
 
     if not oauth_configured():
-        logger.info("PLANE_OAUTH_PROVIDER_CLIENT_ID is not set: serving only the API-key endpoint")
-        routes = [Mount(prefix + "/http/api-key", app=header_app)]
-        apps = (header_app,)
+        logger.info("PLANE_OAUTH_PROVIDER_CLIENT_ID is not set: serving only the API-key endpoints")
+        routes = [split_mount, Mount(prefix + "/http/api-key", app=header_app)]
+        apps = (header_app, split_app)
     else:
         oauth_mcp = get_oauth_mcp(prefix + "/http")
         oauth_app = oauth_mcp.http_app(stateless_http=True)
@@ -159,12 +165,13 @@ def build_http_app(prefix: str = "") -> Starlette:
             # Well-known routes for OAuth and Header HTTP
             *oauth_well_known,
             *sse_well_known,
-            # Mount both MCP servers
+            # Mount the MCP servers; the split mount first, being under /http/api-key
+            split_mount,
             Mount(prefix + "/http/api-key", app=header_app),
             Mount(prefix + "/http", app=oauth_app),
             Mount(prefix or "/", app=sse_app),
         ]
-        apps = (oauth_app, header_app, sse_app)
+        apps = (oauth_app, header_app, split_app, sse_app)
 
     app = Starlette(routes=routes, lifespan=lambda app: combined_lifespan(*apps))
 

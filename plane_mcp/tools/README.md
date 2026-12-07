@@ -59,6 +59,7 @@ def register(mcp):                                # 5. dispatch
 | `<resource>.py` | one module per resource |
 | `registry.py` | `RESOURCES` in advertised order, plus the alias tables |
 | `legacy.py` | `LegacyNames` — resolves retired tool names |
+| `split.py` | `SplitTools` — the split toolset: one verb-named tool per action (Cailash fork) |
 | `../toolkit/` | shared helpers — see [`../toolkit/README.md`](../toolkit/README.md) |
 
 `RESOURCES` is an explicit tuple, not a directory scan. Its order is the advertised order and therefore a wire-format guarantee: tool definitions head a client's prompt cache, so reordering invalidates live conversations. `test_resource_order_is_pinned` holds it to a literal list.
@@ -71,6 +72,21 @@ Both implement `list_tools`/`get_tool` only, so execution keeps the full schema 
 |---|---|
 | `StripOutputSchemas` | Drops `outputSchema` from the listing — roughly two-thirds of the wire payload, for a field no client forwards to a model |
 | `LegacyNames` | Resolves a retired tool name to its `(tool, action)` pair, with `action` hidden and pre-filled |
+| `SplitTools` | Split toolset only: replaces the listing with one tool per action, `action` and every parameter the action does not take hidden, annotations per action |
+
+## Split toolset (Cailash fork)
+
+Served on its own endpoint (`/http/api-key/split/mcp`; stdio with `PLANE_MCP_TOOLSET=split`), never beside the dispatch tools, so existing clients see no change. Every action of every resource is one tool, named for how a per-tool approval classifier (agentes.chat) should treat it:
+
+| Level | Annotations | Name starts with |
+|---|---|---|
+| read | `readOnlyHint` | `get_`, `list_`, `search_` |
+| write | neither | `create_`, `update_`, `add_` |
+| approval | `destructiveHint` | `delete_`, `remove_` (or any verb, when `destructiveHint` decides) |
+
+A reversible operation with a verb of its own is named as the update it is (`archive` → `update_cycle_archive`), since an unrecognised verb means "ask every time". `destructiveHint` follows the action's `destructive=True`, plus `DESTRUCTIVE_OVERRIDES` for operations not undone by their opposite (`member change_workspace_role`).
+
+Adding an action means adding its split name to `SPLIT_NAMES` — `split_ops` refuses to start otherwise, and `tests/tools/test_split.py` checks the verb against the annotations and runs the split tool beside the dispatch one, expecting the same SDK call and result.
 
 ## Retired tool names
 

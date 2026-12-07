@@ -40,7 +40,7 @@ ruff check plane_mcp/
 
 `plane_mcp/__main__.py` parses a positional arg (`stdio`, `http`, or `sse`) and launches the corresponding server:
 - **stdio**: Requires `PLANE_API_KEY` + `PLANE_WORKSPACE_SLUG` env vars. Runs locally.
-- **http**: Starts on port 8211 with two auth endpoints — OAuth (`/oauth/mcp`) and header-based PAT (`/http/api-key/mcp`).
+- **http**: Starts on port 8211 with two auth endpoints — OAuth (`/oauth/mcp`) and header-based PAT (`/http/api-key/mcp`) — plus the split toolset on header-based PAT at `/http/api-key/split/mcp`.
 - **sse**: Legacy OAuth-only SSE transport.
 
 ### Server Factories (`server.py`)
@@ -91,6 +91,8 @@ Where a resource exists at both project and workspace scope, it resolves that on
 
 `RESOURCES` is an explicit tuple, not a directory scan. Its order is the advertised order and therefore a wire-format guarantee: tool definitions head a client's prompt cache, so reordering invalidates live conversations. Append; never re-sort. `test_resource_order_is_pinned` holds it to a literal list.
 
+**Split toolset (Cailash fork).** `tools/split.py` re-serves every action as its own verb-named tool (`list_labels`, `update_cycle_archive`, `delete_label`) with per-operation annotations, so a client that classifies tools by `readOnlyHint`/`destructiveHint` and leading verb (agentes.chat) asks approval only for destructive ones. It is a `Transform` over the dispatch tools — `action` fixed and hidden, every parameter the action does not take hidden — so behaviour is the dispatch tool's. It is served only on its own endpoint (`/http/api-key/split/mcp`, or stdio with `PLANE_MCP_TOOLSET=split`), never beside the dispatch tools. `SPLIT_NAMES` must name every action; `split_ops` raises otherwise, and `tests/tools/test_split.py` holds each name's verb to its annotations.
+
 **Retired names.** Before consolidation this server exposed 177 tools, one per operation. 169 of those names still resolve, via a `Transform` mapping each to its `(tool, action)` pair with `action` hidden, and keeping the parameter spelling they shipped with (`work_item_id`, not `workitem_id`). The transforms implement `list_tools`/`get_tool` only — execution keeps the full schema, so tool results are unchanged, and nothing is advertised so the listing is unaffected. Seven encoded their action in a parameter and are declared in `LEGACY_UNMAPPED` with a replacement. `tests/tools/_retired_names.py` is the frozen record of all 177.
 
 Tools return Pydantic models from `plane-sdk` and use Python 3.10+ union syntax (`str | None`).
@@ -130,6 +132,7 @@ Integration tests in `tests/test_integration.py` use `FastMCP.Client` with `Stre
 | `PLANE_WORKSPACE_SLUG` | stdio | Target workspace |
 | `PLANE_BASE_URL` | all (default: https://api.plane.so) | Plane API URL |
 | `PLANE_EDITION` | all (optional, fork default: community) | `community` hides estimate, work item type/property and customer tools (404 on Plane Community); `full` keeps them |
+| `PLANE_MCP_TOOLSET` | stdio (optional, default: dispatch) | `split` serves one verb-named tool per operation instead of one per resource (see `tools/split.py`) |
 | `PLANE_INTERNAL_BASE_URL` | http/sse (optional) | Internal URL for server-to-server calls |
 | `REDIS_URL` | http/sse (optional) | Token storage as one connection URL (`redis://`/`rediss://`); wins over host/port |
 | `REDIS_HOST` / `REDIS_PORT` | http/sse (optional) | Token storage (falls back to in-memory) |
