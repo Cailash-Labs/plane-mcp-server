@@ -96,6 +96,18 @@ Requires Node.js 22+.
 }
 ```
 
+### Split toolset — one tool per operation (Cailash fork)
+
+`<server>/http/api-key/split/mcp` takes the same PAT headers and serves the same
+operations as one verb-named tool each (`list_workitems`, `create_workitem`,
+`delete_workitem`, ...) instead of one tool per resource with an `action`
+parameter. Each tool carries its own MCP annotations — `readOnlyHint` on reads,
+`destructiveHint` on deletes and other operations its opposite does not undo — so
+a client that asks for approval per tool asks only where it matters. Results are
+identical to the dispatch tools'. The dispatch endpoint above is unchanged; the
+split tools are never added to it. In stdio, `PLANE_MCP_TOOLSET=split` selects
+them. See `plane_mcp/tools/split.py` for the full name table.
+
 ### SSE — deprecated
 
 `https://mcp.plane.so/sse` is maintained for backward compatibility only. Use an
@@ -151,6 +163,7 @@ unchanged.
 | `PLANE_WORKSPACE_SLUG` | stdio | Target workspace |
 | `PLANE_BASE_URL` | optional | Plane API URL (default `https://api.plane.so`) |
 | `PLANE_EDITION` | optional | `community` (fork default) hides tools Plane Community has no API for; `full` advertises all |
+| `PLANE_MCP_TOOLSET` | optional, stdio | `dispatch` (default) or `split` — one verb-named tool per operation; `http` serves split at `/http/api-key/split/mcp` |
 
 The remote transports carry credentials in the connection — the OAuth flow or the
 PAT headers — and need none of these.
@@ -171,7 +184,7 @@ Self-hosting the server itself:
 | `PLANE_INTERNAL_BASE_URL` | Internal URL for server-to-server calls, preferred over `PLANE_BASE_URL` |
 | `REDIS_URL` | OAuth token storage as one connection URL (`redis://` or `rediss://` for TLS); wins over host/port |
 | `REDIS_HOST` / `REDIS_PORT` | OAuth token storage; falls back to in-memory |
-| `PLANE_OAUTH_PROVIDER_*` | OAuth client credentials and base URL. Without `PLANE_OAUTH_PROVIDER_CLIENT_ID`, `http` serves only the API-key endpoint (`/http/api-key/mcp`) |
+| `PLANE_OAUTH_PROVIDER_*` | OAuth client credentials and base URL. Without `PLANE_OAUTH_PROVIDER_CLIENT_ID`, `http` serves only the API-key endpoints (`/http/api-key/mcp`, and `/http/api-key/split/mcp` for the split toolset) |
 | `MCP_PATH_PREFIX` | Path prefix for the HTTP routes, when mounted behind a proxy — `/plane` serves `/plane/http/mcp` |
 
 ### OAuth redirect URIs

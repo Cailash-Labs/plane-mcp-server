@@ -19,3 +19,19 @@ items always belong to a project; ask which if one is not named.
 5. List an epic's children: `workitem list` with pql='childOf("<EPIC-IDENTIFIER>")'
    using the epic's human-readable identifier (e.g. "PROJ-12") from `workitem retrieve`.
 """
+
+# The same recipe for the split toolset (Cailash fork), which has no `action`
+# parameter: each step names the one tool that does it.
+SPLIT_SERVER_INSTRUCTIONS = """
+## Epics
+
+There are no epic tools — an epic is a work item whose type is named "Epic". Work
+items always belong to a project; ask which if one is not named.
+1. type = `create_or_get_workitem_type` with project_id and name="Epic" — type.id is the type_id.
+2. Create: `create_workitem` with project_id, type_id=type.id, name=...
+3. List: `list_workitems` with project_id and pql='type = "<type id>"'.
+4. Read / update / delete / nest: `get_workitem` / `update_workitem` /
+   `delete_workitem` by work item id (set parent=<work item id> to nest).
+5. List an epic's children: `list_workitems` with pql='childOf("<EPIC-IDENTIFIER>")'
+   using the epic's human-readable identifier (e.g. "PROJ-12") from `get_workitem`.
+"""

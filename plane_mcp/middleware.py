@@ -125,10 +125,12 @@ class PlaneLoggingMiddleware(StructuredLoggingMiddleware):
     the start record as well, which previously carried neither.
     """
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, aliases: dict[str, tuple[str, str]] | None = None, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        # Built once; per record this is a dict lookup.
-        self._aliases = alias_table()
+        # Built once; per record this is a dict lookup. `aliases` adds names whose
+        # action is fixed the same way a retired one's is -- the split toolset's
+        # (Cailash fork), on the server that serves them.
+        self._aliases = alias_table() | (aliases or {})
 
     def _operation(self, context: MiddlewareContext) -> dict[str, str]:
         """What the caller called, and which operation that is."""

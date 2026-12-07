@@ -8,7 +8,7 @@ from fastmcp import FastMCP
 from mcp.types import Icon
 
 from plane_mcp.auth import PlaneHeaderAuthProvider, PlaneOAuthProvider
-from plane_mcp.instructions import SERVER_INSTRUCTIONS
+from plane_mcp.instructions import SERVER_INSTRUCTIONS, SPLIT_SERVER_INSTRUCTIONS
 from plane_mcp.middleware import CoerceArguments, PlaneLoggingMiddleware, ValidateActionArguments
 from plane_mcp.storage import build_token_store
 from plane_mcp.tools import register_tools
@@ -54,12 +54,27 @@ def get_allowed_client_redirect_uris() -> list[str]:
 LOG_PAYLOADS = os.getenv("LOG_PAYLOADS", "true").lower() == "true"
 
 
-def _configured(mcp: FastMCP) -> FastMCP:
+def toolset_from_env() -> str:
+    """The toolset stdio serves: `dispatch` unless PLANE_MCP_TOOLSET says `split`."""
+    return (os.getenv("PLANE_MCP_TOOLSET") or "dispatch").strip().lower()
+
+
+def _instructions(toolset: str) -> str:
+    return SPLIT_SERVER_INSTRUCTIONS if toolset == "split" else SERVER_INSTRUCTIONS
+
+
+def _configured(mcp: FastMCP, toolset: str = "dispatch") -> FastMCP:
     """The middleware stack and tools every transport shares."""
-    mcp.add_middleware(PlaneLoggingMiddleware(include_payloads=LOG_PAYLOADS))
+    aliases = None
+    if toolset == "split":
+        from plane_mcp.tools.registry import RESOURCES
+        from plane_mcp.tools.split import split_alias_table
+
+        aliases = split_alias_table(RESOURCES)
+    mcp.add_middleware(PlaneLoggingMiddleware(include_payloads=LOG_PAYLOADS, aliases=aliases))
     mcp.add_middleware(CoerceArguments())
     mcp.add_middleware(ValidateActionArguments())
-    register_tools(mcp)
+    register_tools(mcp, toolset=toolset)
     return mcp
 
 
@@ -85,20 +100,22 @@ def get_oauth_mcp(base_path: str = "/") -> FastMCP:
     return _configured(oauth_mcp)
 
 
-def get_header_mcp():
+def get_header_mcp(toolset: str = "dispatch"):
+    suffix = "" if toolset == "dispatch" else f", {toolset}"
     header_mcp = FastMCP(
-        "Plane MCP Server (header-http)",
-        instructions=SERVER_INSTRUCTIONS,
+        f"Plane MCP Server (header-http{suffix})",
+        instructions=_instructions(toolset),
         auth=PlaneHeaderAuthProvider(
             required_scopes=["read", "write"],
         ),
     )
-    return _configured(header_mcp)
+    return _configured(header_mcp, toolset)
 
 
-def get_stdio_mcp():
+def get_stdio_mcp(toolset: str | None = None):
+    toolset = toolset or toolset_from_env()
     stdio_mcp = FastMCP(
         "Plane MCP Server (stdio)",
-        instructions=SERVER_INSTRUCTIONS,
+        instructions=_instructions(toolset),
     )
-    return _configured(stdio_mcp)
+    return _configured(stdio_mcp, toolset)
