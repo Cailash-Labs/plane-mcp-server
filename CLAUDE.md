@@ -78,6 +78,9 @@ Coercion runs before validation so an argument is judged by the value it repairs
 
 - `PlaneOAuthProvider` — Full OAuth flow with token verification against the Plane API.
 - `PlaneHeaderAuthProvider` — Simple header-based auth using `x-api-key` and `x-workspace-slug` headers.
+  Plane throttles each key (60/minute on self-hosted), so a key Plane confirmed is cached in memory for 5 minutes (by its sha256, never the raw key; LRU-bounded). A 401/403 from Plane revokes it. When Plane answers 429, 5xx or times out, a key confirmed within the last hour still passes; an unknown key gets 429/503 with `Retry-After` — never 401, which clients read as a dead sign-in.
+
+`plane_mcp/ratelimit.py` hardens every SDK session that `get_plane_client_context()` hands out: a 429 is retried once, any method, after `min(Retry-After, 3s)`, and a 429 that persists becomes the tool error `Plane rate limit reached; wait N seconds and retry.` The retry is per HTTP request, not per tool call, so a multi-request tool never repeats a write that already succeeded.
 
 ### Tools (`tools/`)
 

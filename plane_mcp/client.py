@@ -8,6 +8,8 @@ from fastmcp.server.dependencies import get_access_token
 from fastmcp.utilities.logging import get_logger
 from plane import PlaneClient
 
+from plane_mcp.ratelimit import harden
+
 logger = get_logger(__name__)
 
 
@@ -94,6 +96,6 @@ def get_plane_client_context() -> PlaneClientContext:
         )
 
     return PlaneClientContext(
-        client=client,
+        client=harden(client),
         workspace_slug=workspace_slug,
     )
